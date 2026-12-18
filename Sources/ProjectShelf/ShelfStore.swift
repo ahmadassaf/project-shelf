@@ -674,40 +674,44 @@ final class ShelfStore: ObservableObject {
         guard !Task.isCancelled, let project = pending.next() else { return }
         upstreamRun?.active.append(project)
         group.addTask {
-          let status: UpstreamStatus
-          var reason: String?
-          do {
-            status = try operation(project)
-          } catch let skip as UpstreamSkipError {
-            status = .skipped
-            reason = skip.reason
-          } catch {
-            var failure = error.localizedDescription
-            if failure.localizedCaseInsensitiveContains("repository not found") {
-              failure =
-                "Check the remote URL and your access. Git could not find the repository.\n"
-                + failure
+          // Git and Finder calls block their thread. Run them on the blocking queue so four
+          // slow fetches cannot occupy Swift's shared pool, which has one thread per core.
+          await Blocking.run {
+            let status: UpstreamStatus
+            var reason: String?
+            do {
+              status = try operation(project)
+            } catch let skip as UpstreamSkipError {
+              status = .skipped
+              reason = skip.reason
+            } catch {
+              var failure = error.localizedDescription
+              if failure.localizedCaseInsensitiveContains("repository not found") {
+                failure =
+                  "Check the remote URL and your access. Git could not find the repository.\n"
+                  + failure
+              }
+              return (
+                project, UpstreamResult(project, .failed, reason: failure),
+                try? LocalEngine.inspect(project)
+              )
             }
-            return (
-              project, UpstreamResult(project, .failed, reason: failure),
-              try? LocalEngine.inspect(project)
-            )
-          }
-          do {
-            var row = try LocalEngine.inspect(project)
-            var result = UpstreamResult(project, status, reason: reason)
-            if let sync, row.checkoutKey == project.checkoutKey,
-              row.remotesSignature == project.remotesSignature,
-              status != .skipped || fromStars
-            {
-              let filled = sync.fill(row, source: fromStars ? .catalog : .catalogOrGitHub)
-              row = filled.row
-              result.finderWarning = filled.warning
+            do {
+              var row = try LocalEngine.inspect(project)
+              var result = UpstreamResult(project, status, reason: reason)
+              if let sync, row.checkoutKey == project.checkoutKey,
+                row.remotesSignature == project.remotesSignature,
+                status != .skipped || fromStars
+              {
+                let filled = sync.fill(row, source: fromStars ? .catalog : .catalogOrGitHub)
+                row = filled.row
+                result.finderWarning = filled.warning
+              }
+              return (project, result, row)
+            } catch {
+              let errorText = "Couldn’t refresh the local status. " + error.localizedDescription
+              return (project, UpstreamResult(project, status, reason: reason ?? errorText), nil)
             }
-            return (project, result, row)
-          } catch {
-            let errorText = "Couldn’t refresh the local status. " + error.localizedDescription
-            return (project, UpstreamResult(project, status, reason: reason ?? errorText), nil)
           }
         }
       }

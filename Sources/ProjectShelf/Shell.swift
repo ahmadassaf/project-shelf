@@ -85,3 +85,18 @@ enum Shell {
     return String(decoding: try Data(contentsOf: out), as: UTF8.self)
   }
 }
+
+/// Runs blocking work (Git subprocesses, Finder metadata) on a dedicated concurrent queue.
+/// Swift's shared concurrency pool has one thread per core; blocking it with several slow
+/// network operations starves every other task in the app. GCD adds threads to this queue
+/// when its work blocks.
+enum Blocking {
+  private static let queue = DispatchQueue(
+    label: "ProjectShelf.blocking", qos: .userInitiated, attributes: .concurrent)
+
+  static func run<T>(_ work: @escaping () -> T) async -> T {
+    await withCheckedContinuation { continuation in
+      queue.async { continuation.resume(returning: work()) }
+    }
+  }
+}
