@@ -61,7 +61,7 @@ swift test              # Git, discovery, clone-safety and Finder metadata tests
 swift build -c release
 ```
 
-Tests create temporary Git repositories and never touch your Projects folder or GitHub. CI runs the same commands on macOS, plus the upstream tests with `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` to catch blocking work on Swift's shared thread pool.
+Tests create temporary Git repositories and never touch your Projects folder or GitHub. CI runs the same commands on macOS. To check that no work blocks Swift's shared thread pool, run `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --filter UpstreamProgressTests` locally.
 
 ## License
 
